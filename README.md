@@ -1,1 +1,45 @@
 # moshfeu-mcp-upload
+
+Signed-URL file upload tools for MCP servers. File bytes never pass through the agent.
+
+1. `create_upload` returns a signed URL.
+2. The agent PUTs the file to it.
+3. `finalize_upload` checks the file and attaches it.
+
+## Use
+
+```ts
+import { createUploadTools } from 'moshfeu-mcp-upload';
+import { S3UploadStorage } from 'moshfeu-mcp-upload/s3';
+
+const tools = createUploadTools({
+  storage: new S3UploadStorage(() => ({ region, bucket, credentials })),
+  keyPrefix: 'my-app',
+  targets: {
+    cover: {
+      description: "a trip's cover picture; id is the trip id",
+      folder: (id) => `trips/${id}`,
+      contentTypes: ['image/jpeg', 'image/png'],
+      maxBytes: 8 * 1024 * 1024,
+      attach: (id, { url }) => setCover(id, url),
+    },
+  },
+});
+```
+
+Each tool is `{ name, title, description, inputShape, handler }`, with `inputShape` as a Zod shape. Register them with your MCP server, and show the message of an `UploadError` to the caller.
+
+Other storage: implement `UploadStorage`.
+
+## S3 setup
+
+- IAM: `s3:PutObject` on your folder.
+- Bucket policy: public `s3:GetObject` on your folder.
+
+## Install
+
+```bash
+npm install github:moshfeu/moshfeu-mcp-upload#<commit>
+```
+
+`dist/` is committed so installing needs no build step. Run `npm test` and commit `dist/` with every change.
