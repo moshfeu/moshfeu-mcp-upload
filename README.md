@@ -42,4 +42,4 @@ Other storage: implement `UploadStorage`.
 npm install github:moshfeu/moshfeu-mcp-upload#<commit>
 ```
 
-`dist/` is committed so installing needs no build step. Run `npm test` and commit `dist/` with every change.
+`dist/` is committed so installing needs no build step. Keep the script named `compile`: a `build` script makes npm install devDependencies on every install. Run `npm test` and commit `dist/` with every change.
