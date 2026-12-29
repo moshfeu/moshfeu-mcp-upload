@@ -60,15 +60,16 @@ export class S3UploadStorage implements UploadStorage, FileStorage {
 
   async put({ key, path, size, contentType }: { key: string; path: string; size: number; contentType: string }) {
     const { client, config } = this.s3;
-    await client.send(
-      new PutObjectCommand({
-        Bucket: config.bucket,
-        Key: key,
-        Body: createReadStream(path),
-        ContentLength: size,
-        ContentType: contentType,
-      }),
-    );
+    const body = createReadStream(path);
+    // A failed send reports it; without a listener a late stream error would end the process.
+    body.on('error', () => {});
+    try {
+      await client.send(
+        new PutObjectCommand({ Bucket: config.bucket, Key: key, Body: body, ContentLength: size, ContentType: contentType }),
+      );
+    } finally {
+      body.destroy();
+    }
   }
 
   publicUrl(key: string): string {
