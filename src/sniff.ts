@@ -2,7 +2,7 @@ const startsWith = (bytes: Buffer, ...values: number[]) => values.every((value, 
 const text = (bytes: Buffer, from: number, to: number) => bytes.toString('latin1', from, to);
 
 /** MP4 shares its container with HEIC and AVIF pictures, so only video brands count. */
-const MP4_BRANDS = /^(isom|iso[2-9]|mp4[12]|avc1|M4V |M4VH|M4VP|MSNV|XAVC|dash)$/;
+const MP4_BRANDS = /^(isom|iso[2-9]|mp4[12]|avc1|M4V |M4VH|M4VP|MSNV|XAVC|dash|3gp\d|mp71)$/;
 
 const SIGNATURES: Record<string, (bytes: Buffer) => boolean> = {
   'image/jpeg': (b) => startsWith(b, 0xff, 0xd8, 0xff),
