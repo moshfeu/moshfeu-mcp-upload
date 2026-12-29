@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs';
 import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 /** Objects must be publicly readable (bucket policy) for `publicUrl` to work. */
@@ -48,6 +49,16 @@ export class S3UploadStorage {
                 return null;
             throw err;
         }
+    }
+    async put({ key, path, size, contentType }) {
+        const { client, config } = this.s3;
+        await client.send(new PutObjectCommand({
+            Bucket: config.bucket,
+            Key: key,
+            Body: createReadStream(path),
+            ContentLength: size,
+            ContentType: contentType,
+        }));
     }
     publicUrl(key) {
         const { bucket, region } = this.s3.config;

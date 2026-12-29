@@ -2,69 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { EXTENSIONS } from './content-types.js';
 import type { UploadStorage } from './storage.js';
+import { UploadError, useTargets, type TargetOptions, type UploadTool } from './target.js';
 
-/** A mistake the caller can fix; its message is safe to show them. */
-export class UploadError extends Error {
-  override name = 'UploadError';
-}
-
-export interface UploadedFile {
-  url: string;
-  contentType: string;
-}
-
-/** Something files can be attached to. */
-export interface UploadTarget {
-  /** Shown to the agent: what this is and whose id it takes. */
-  description: string;
-  folder: (id: string) => string;
-  contentTypes: readonly string[];
-  maxBytes: number;
-  /** Extra optional inputs of `finalize_upload`, passed to `attach`. */
-  fields?: z.ZodRawShape;
-  attach: (id: string, file: UploadedFile, fields: Record<string, unknown>) => Promise<unknown>;
-}
-
-export interface UploadToolsOptions {
+export interface UploadToolsOptions extends TargetOptions {
   storage: UploadStorage;
-  targets: Record<string, UploadTarget>;
-  /** Prepended to every folder. */
-  keyPrefix?: string;
-  idSchema?: z.ZodType<string>;
   expiresInSeconds?: number;
 }
 
-export interface UploadTool {
-  name: string;
-  title: string;
-  description: string;
-  inputShape: z.ZodRawShape;
-  handler: (args: unknown) => Promise<unknown>;
-}
-
-const SAFE_ID = z.string().regex(/^[A-Za-z0-9_-]+$/);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export function createUploadTools({
-  storage,
-  targets,
-  keyPrefix,
-  idSchema = SAFE_ID,
-  expiresInSeconds = 600,
-}: UploadToolsOptions): UploadTool[] {
-  const names = Object.keys(targets);
-  if (!names.length) throw new Error('createUploadTools needs at least one target');
-  for (const [name, target] of Object.entries(targets)) {
-    const unknown = target.contentTypes.filter((type) => !Object.hasOwn(EXTENSIONS, type));
-    if (unknown.length) throw new Error(`Target "${name}" has unsupported content types: ${unknown.join(', ')}`);
-  }
-
-  const targetInput = z.enum(names as [string, ...string[]]);
-  const folderOf = (target: UploadTarget, id: string) =>
-    [keyPrefix, target.folder(id)].filter(Boolean).join('/');
-  const targetList = Object.entries(targets)
-    .map(([name, t]) => `"${name}": ${t.description} (${t.contentTypes.join(', ')}; max ${t.maxBytes} bytes)`)
-    .join('. ');
+export function createUploadTools({ storage, expiresInSeconds = 600, ...options }: UploadToolsOptions): UploadTool[] {
+  const { targets } = options;
+  const { idSchema, targetInput, fieldsShape, list: targetList, folderOf, fieldsOf } = useTargets(options);
 
   const createShape = {
     target: targetInput.describe('What the file is for'),
@@ -98,12 +47,8 @@ export function createUploadTools({
     },
   };
 
-  const fieldShapes: z.ZodRawShape = Object.assign(
-    {},
-    ...Object.values(targets).map((t) => t.fields ?? {}),
-  );
   const finalizeShape: z.ZodRawShape = {
-    ...Object.fromEntries(Object.entries(fieldShapes).map(([key, schema]) => [key, z.optional(schema)])),
+    ...fieldsShape,
     target: targetInput.describe('Same as in create_upload'),
     id: idSchema.describe('Same as in create_upload'),
     path: z.string().describe('path returned by create_upload'),
@@ -136,11 +81,7 @@ export function createUploadTools({
         throw new UploadError('The uploaded file does not match what was requested');
       }
 
-      const fields = Object.fromEntries(
-        Object.keys(target.fields ?? {})
-          .filter((key) => input[key] !== undefined)
-          .map((key) => [key, input[key]]),
-      );
+      const fields = fieldsOf(target, input);
       const url = storage.publicUrl(path);
       return { url, result: await target.attach(id, { url, contentType }, fields) };
     },

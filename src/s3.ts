@@ -1,6 +1,7 @@
+import { createReadStream } from 'node:fs';
 import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import type { SignedUpload, StoredFile, UploadRequest, UploadStorage } from './storage.js';
+import type { FileStorage, SignedUpload, StoredFile, UploadRequest, UploadStorage } from './storage.js';
 
 export interface S3Config {
   region: string;
@@ -9,7 +10,7 @@ export interface S3Config {
 }
 
 /** Objects must be publicly readable (bucket policy) for `publicUrl` to work. */
-export class S3UploadStorage implements UploadStorage {
+export class S3UploadStorage implements UploadStorage, FileStorage {
   private cached?: { config: S3Config; client: S3Client };
 
   /** `loadConfig` runs on first use, so an app can start without S3 settings. */
@@ -55,6 +56,19 @@ export class S3UploadStorage implements UploadStorage {
       if (status === 404 || status === 403) return null;
       throw err;
     }
+  }
+
+  async put({ key, path, size, contentType }: { key: string; path: string; size: number; contentType: string }) {
+    const { client, config } = this.s3;
+    await client.send(
+      new PutObjectCommand({
+        Bucket: config.bucket,
+        Key: key,
+        Body: createReadStream(path),
+        ContentLength: size,
+        ContentType: contentType,
+      }),
+    );
   }
 
   publicUrl(key: string): string {

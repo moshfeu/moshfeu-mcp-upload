@@ -1,26 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { EXTENSIONS } from './content-types.js';
-/** A mistake the caller can fix; its message is safe to show them. */
-export class UploadError extends Error {
-    name = 'UploadError';
-}
-const SAFE_ID = z.string().regex(/^[A-Za-z0-9_-]+$/);
+import { UploadError, useTargets } from './target.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export function createUploadTools({ storage, targets, keyPrefix, idSchema = SAFE_ID, expiresInSeconds = 600, }) {
-    const names = Object.keys(targets);
-    if (!names.length)
-        throw new Error('createUploadTools needs at least one target');
-    for (const [name, target] of Object.entries(targets)) {
-        const unknown = target.contentTypes.filter((type) => !Object.hasOwn(EXTENSIONS, type));
-        if (unknown.length)
-            throw new Error(`Target "${name}" has unsupported content types: ${unknown.join(', ')}`);
-    }
-    const targetInput = z.enum(names);
-    const folderOf = (target, id) => [keyPrefix, target.folder(id)].filter(Boolean).join('/');
-    const targetList = Object.entries(targets)
-        .map(([name, t]) => `"${name}": ${t.description} (${t.contentTypes.join(', ')}; max ${t.maxBytes} bytes)`)
-        .join('. ');
+export function createUploadTools({ storage, expiresInSeconds = 600, ...options }) {
+    const { targets } = options;
+    const { idSchema, targetInput, fieldsShape, list: targetList, folderOf, fieldsOf } = useTargets(options);
     const createShape = {
         target: targetInput.describe('What the file is for'),
         id: idSchema.describe('Id of the thing the file is attached to'),
@@ -50,9 +35,8 @@ export function createUploadTools({ storage, targets, keyPrefix, idSchema = SAFE
             return { uploadUrl: signed.url, method: 'PUT', headers: signed.headers, path, expiresInSeconds };
         },
     };
-    const fieldShapes = Object.assign({}, ...Object.values(targets).map((t) => t.fields ?? {}));
     const finalizeShape = {
-        ...Object.fromEntries(Object.entries(fieldShapes).map(([key, schema]) => [key, z.optional(schema)])),
+        ...fieldsShape,
         target: targetInput.describe('Same as in create_upload'),
         id: idSchema.describe('Same as in create_upload'),
         path: z.string().describe('path returned by create_upload'),
@@ -82,9 +66,7 @@ export function createUploadTools({ storage, targets, keyPrefix, idSchema = SAFE
             if (stored.contentType !== contentType || stored.size > target.maxBytes) {
                 throw new UploadError('The uploaded file does not match what was requested');
             }
-            const fields = Object.fromEntries(Object.keys(target.fields ?? {})
-                .filter((key) => input[key] !== undefined)
-                .map((key) => [key, input[key]]));
+            const fields = fieldsOf(target, input);
             const url = storage.publicUrl(path);
             return { url, result: await target.attach(id, { url, contentType }, fields) };
         },

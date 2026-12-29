@@ -1,7 +1,7 @@
 {
   "name": "moshfeu-mcp-upload",
-  "version": "0.1.0",
-  "description": "Signed-URL file upload tools for MCP servers",
+  "version": "0.2.0",
+  "description": "File upload tools for MCP servers",
   "license": "MIT",
   "type": "module",
   "exports": {

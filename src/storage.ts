@@ -22,3 +22,9 @@ export interface UploadStorage {
   stat(key: string): Promise<StoredFile | null>;
   publicUrl(key: string): string;
 }
+
+/** Stores a file the server itself holds, for hosts that hand it over instead of uploading it. */
+export interface FileStorage {
+  put(request: { key: string; path: string; size: number; contentType: string }): Promise<void>;
+  publicUrl(key: string): string;
+}
