@@ -22,7 +22,7 @@ function stableName(...parts) {
 async function readHead(path) {
     const file = await open(path);
     try {
-        const { buffer, bytesRead } = await file.read(Buffer.alloc(16), 0, 16, 0);
+        const { buffer, bytesRead } = await file.read(Buffer.alloc(64), 0, 64, 0);
         return buffer.subarray(0, bytesRead);
     }
     finally {

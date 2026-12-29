@@ -9,7 +9,8 @@ const SIGNATURES = {
     'image/gif': (b) => /^GIF8[79]a/.test(text(b, 0, 6)),
     'video/mp4': (b) => text(b, 4, 8) === 'ftyp' && MP4_BRANDS.test(text(b, 8, 12)),
     'video/quicktime': (b) => text(b, 4, 8) === 'ftyp' && text(b, 8, 12) === 'qt  ',
-    'video/webm': (b) => startsWith(b, 0x1a, 0x45, 0xdf, 0xa3),
+    // Matroska starts the same way; only the DocType that follows tells them apart.
+    'video/webm': (b) => startsWith(b, 0x1a, 0x45, 0xdf, 0xa3) && b.includes('webm'),
     'application/pdf': (b) => text(b, 0, 5) === '%PDF-',
 };
 /** Judges by the first bytes: the type a client declares is not trusted. */
