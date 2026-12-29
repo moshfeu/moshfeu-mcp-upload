@@ -24,7 +24,12 @@ export type Download = (rawUrl: string, options: DownloadOptions) => Promise<num
 
 const TIMEOUT_MS = 120_000;
 
-const unreachable = (cause: unknown) => new UploadError('Could not download the file, try again', { cause });
+const unreachable = (cause: unknown) => {
+  // fetch says why it refused only in the cause's message.
+  const redirected = ((cause as Error).cause as Error | undefined)?.message === 'unexpected redirect';
+  const message = redirected ? 'The download link redirects, which is not allowed' : 'Could not download the file, try again';
+  return new UploadError(message, { cause });
+};
 
 export const downloadToFile: Download = async (rawUrl, { allowedHosts, maxBytes, destination }) => {
   const url = URL.canParse(rawUrl) ? new URL(rawUrl) : null;

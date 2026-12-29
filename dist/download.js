@@ -10,7 +10,12 @@ export const CHATGPT_FILE_HOSTS = [
     /^oaisdmntpr[a-z0-9]+\.blob\.core\.windows\.net$/,
 ];
 const TIMEOUT_MS = 120_000;
-const unreachable = (cause) => new UploadError('Could not download the file, try again', { cause });
+const unreachable = (cause) => {
+    // fetch says why it refused only in the cause's message.
+    const redirected = cause.cause?.message === 'unexpected redirect';
+    const message = redirected ? 'The download link redirects, which is not allowed' : 'Could not download the file, try again';
+    return new UploadError(message, { cause });
+};
 export const downloadToFile = async (rawUrl, { allowedHosts, maxBytes, destination }) => {
     const url = URL.canParse(rawUrl) ? new URL(rawUrl) : null;
     if (url?.protocol !== 'https:')

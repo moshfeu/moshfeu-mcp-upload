@@ -17,6 +17,11 @@ test('a failed or dropped download is an UploadError', async () => {
   await assert.rejects(run(), UploadError);
 });
 
+test('a redirect is not worth a retry', async () => {
+  respond(async () => Promise.reject(new TypeError('fetch failed', { cause: new Error('unexpected redirect') })));
+  await assert.rejects(run(), /redirects/);
+});
+
 test('a local write failure is not', async () => {
   // Many chunks, so the body is still being read when the write fails.
   respond(async () => new Response(new ReadableStream({ pull: (c) => c.enqueue(new Uint8Array(2)) })));
