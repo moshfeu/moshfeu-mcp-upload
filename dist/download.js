@@ -10,6 +10,7 @@ export const CHATGPT_FILE_HOSTS = [
     /^oaisdmntpr[a-z0-9]+\.blob\.core\.windows\.net$/,
 ];
 const TIMEOUT_MS = 120_000;
+const unreachable = () => new UploadError('Could not download the file, try again');
 export const downloadToFile = async (rawUrl, { allowedHosts, maxBytes, destination }) => {
     const url = URL.canParse(rawUrl) ? new URL(rawUrl) : null;
     if (url?.protocol !== 'https:')
@@ -17,7 +18,9 @@ export const downloadToFile = async (rawUrl, { allowedHosts, maxBytes, destinati
     if (!allowedHosts.some((host) => host.test(url.hostname))) {
         throw new UploadError(`Downloads from ${url.hostname} are not allowed`);
     }
-    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => {
+        throw unreachable();
+    });
     if (!response.ok || !response.body) {
         throw new UploadError(`Could not download the file (HTTP ${response.status})`);
     }
@@ -28,6 +31,13 @@ export const downloadToFile = async (rawUrl, { allowedHosts, maxBytes, destinati
             done(size > maxBytes ? new UploadError(`File is too large (max ${maxBytes} bytes)`) : null, chunk);
         },
     });
-    await pipeline(Readable.fromWeb(response.body), limit, createWriteStream(destination));
+    const source = Readable.fromWeb(response.body);
+    // Only a failure of the download is the caller's to retry; a full disk is the server's fault.
+    let dropped = false;
+    source.once('error', () => (dropped = true));
+    await pipeline(source, limit, createWriteStream(destination)).catch((err) => {
+        // The size limit also ends the source, so its own error comes first.
+        throw err instanceof UploadError || !dropped ? err : unreachable();
+    });
     return size;
 };

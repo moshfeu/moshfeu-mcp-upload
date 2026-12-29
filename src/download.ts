@@ -24,6 +24,8 @@ export type Download = (rawUrl: string, options: DownloadOptions) => Promise<num
 
 const TIMEOUT_MS = 120_000;
 
+const unreachable = () => new UploadError('Could not download the file, try again');
+
 export const downloadToFile: Download = async (rawUrl, { allowedHosts, maxBytes, destination }) => {
   const url = URL.canParse(rawUrl) ? new URL(rawUrl) : null;
   if (url?.protocol !== 'https:') throw new UploadError('download_url must be an https URL');
@@ -31,7 +33,9 @@ export const downloadToFile: Download = async (rawUrl, { allowedHosts, maxBytes,
     throw new UploadError(`Downloads from ${url.hostname} are not allowed`);
   }
 
-  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => {
+    throw unreachable();
+  });
   if (!response.ok || !response.body) {
     throw new UploadError(`Could not download the file (HTTP ${response.status})`);
   }
@@ -42,6 +46,13 @@ export const downloadToFile: Download = async (rawUrl, { allowedHosts, maxBytes,
       done(size > maxBytes ? new UploadError(`File is too large (max ${maxBytes} bytes)`) : null, chunk);
     },
   });
-  await pipeline(Readable.fromWeb(response.body as ReadableStream), limit, createWriteStream(destination));
+  const source = Readable.fromWeb(response.body as ReadableStream);
+  // Only a failure of the download is the caller's to retry; a full disk is the server's fault.
+  let dropped = false;
+  source.once('error', () => (dropped = true));
+  await pipeline(source, limit, createWriteStream(destination)).catch((err: unknown) => {
+    // The size limit also ends the source, so its own error comes first.
+    throw err instanceof UploadError || !dropped ? err : unreachable();
+  });
   return size;
 };
