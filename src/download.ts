@@ -24,7 +24,7 @@ export type Download = (rawUrl: string, options: DownloadOptions) => Promise<num
 
 const TIMEOUT_MS = 120_000;
 
-const unreachable = () => new UploadError('Could not download the file, try again');
+const unreachable = (cause: unknown) => new UploadError('Could not download the file, try again', { cause });
 
 export const downloadToFile: Download = async (rawUrl, { allowedHosts, maxBytes, destination }) => {
   const url = URL.canParse(rawUrl) ? new URL(rawUrl) : null;
@@ -33,8 +33,8 @@ export const downloadToFile: Download = async (rawUrl, { allowedHosts, maxBytes,
     throw new UploadError(`Downloads from ${url.hostname} are not allowed`);
   }
 
-  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => {
-    throw unreachable();
+  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) }).catch((err: unknown) => {
+    throw unreachable(err);
   });
   if (!response.ok || !response.body) {
     throw new UploadError(`Could not download the file (HTTP ${response.status})`);
@@ -47,12 +47,15 @@ export const downloadToFile: Download = async (rawUrl, { allowedHosts, maxBytes,
     },
   });
   const source = Readable.fromWeb(response.body as ReadableStream);
+  const sink = createWriteStream(destination);
   // Only a failure of the download is the caller's to retry; a full disk is the server's fault.
-  let dropped = false;
-  source.once('error', () => (dropped = true));
-  await pipeline(source, limit, createWriteStream(destination)).catch((err: unknown) => {
+  // A failing pipeline errors every stream, so what matters is which one failed first.
+  let failedFirst: 'source' | 'sink' | undefined;
+  source.once('error', () => (failedFirst ??= 'source'));
+  sink.once('error', () => (failedFirst ??= 'sink'));
+  await pipeline(source, limit, sink).catch((err: unknown) => {
     // The size limit also ends the source, so its own error comes first.
-    throw err instanceof UploadError || !dropped ? err : unreachable();
+    throw err instanceof UploadError || failedFirst !== 'source' ? err : unreachable(err);
   });
   return size;
 };

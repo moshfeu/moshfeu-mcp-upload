@@ -10,7 +10,7 @@ export const CHATGPT_FILE_HOSTS = [
     /^oaisdmntpr[a-z0-9]+\.blob\.core\.windows\.net$/,
 ];
 const TIMEOUT_MS = 120_000;
-const unreachable = () => new UploadError('Could not download the file, try again');
+const unreachable = (cause) => new UploadError('Could not download the file, try again', { cause });
 export const downloadToFile = async (rawUrl, { allowedHosts, maxBytes, destination }) => {
     const url = URL.canParse(rawUrl) ? new URL(rawUrl) : null;
     if (url?.protocol !== 'https:')
@@ -18,8 +18,8 @@ export const downloadToFile = async (rawUrl, { allowedHosts, maxBytes, destinati
     if (!allowedHosts.some((host) => host.test(url.hostname))) {
         throw new UploadError(`Downloads from ${url.hostname} are not allowed`);
     }
-    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => {
-        throw unreachable();
+    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) }).catch((err) => {
+        throw unreachable(err);
     });
     if (!response.ok || !response.body) {
         throw new UploadError(`Could not download the file (HTTP ${response.status})`);
@@ -32,12 +32,15 @@ export const downloadToFile = async (rawUrl, { allowedHosts, maxBytes, destinati
         },
     });
     const source = Readable.fromWeb(response.body);
+    const sink = createWriteStream(destination);
     // Only a failure of the download is the caller's to retry; a full disk is the server's fault.
-    let dropped = false;
-    source.once('error', () => (dropped = true));
-    await pipeline(source, limit, createWriteStream(destination)).catch((err) => {
+    // A failing pipeline errors every stream, so what matters is which one failed first.
+    let failedFirst;
+    source.once('error', () => (failedFirst ??= 'source'));
+    sink.once('error', () => (failedFirst ??= 'sink'));
+    await pipeline(source, limit, sink).catch((err) => {
         // The size limit also ends the source, so its own error comes first.
-        throw err instanceof UploadError || !dropped ? err : unreachable();
+        throw err instanceof UploadError || failedFirst !== 'source' ? err : unreachable(err);
     });
     return size;
 };
